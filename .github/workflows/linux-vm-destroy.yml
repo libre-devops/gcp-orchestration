@@ -1,0 +1,50 @@
+name: Linux VM - destroy
+
+# Tears the whole stack down: the VM, its Cloud NAT gateway, firewall rules, service account and
+# network. Nothing in the stack is kept, so nothing is billed afterwards.
+on:
+  workflow_dispatch:
+    inputs:
+      workspace:
+        description: Terraform workspace (environment).
+        type: string
+        default: dev
+      confirm:
+        description: Type the workspace name again to confirm.
+        type: string
+        required: true
+
+permissions:
+  id-token: write
+  contents: read
+
+concurrency:
+  group: linux-vm-${{ inputs.workspace }}
+  cancel-in-progress: false
+
+jobs:
+  destroy:
+    name: Destroy (${{ inputs.workspace }})
+    if: ${{ inputs.confirm == inputs.workspace }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Plan-destroy and destroy the stack
+        uses: libre-devops/terraform-gcp@718ca0c8a106d8bd8745755bc331f2e38b8b3e55 # v1.0.0
+        with:
+          terraform-code-location: stacks
+          terraform-stack-to-run-json: '["linux-vm"]'
+          terraform-workspace: ${{ inputs.workspace }}
+          terraform-version: 1.17.3
+          run-terraform-plan: false
+          run-terraform-plan-destroy: true
+          run-terraform-destroy: true
+          gcp-workload-identity-provider: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          gcp-service-account: ${{ secrets.GCP_SERVICE_ACCOUNT }}
+          gcp-project-id: ${{ secrets.GCP_PROJECT_ID }}
+          gcp-region: ${{ vars.GCP_REGION }}
+          backend-bucket: ${{ secrets.GCP_TFSTATE_BUCKET }}
