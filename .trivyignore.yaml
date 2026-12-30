@@ -1,0 +1,18 @@
+# Trivy scan waivers for this repository.
+#
+# The CI scan and `just validate` pass this file to Trivy, so a waived finding stops failing the
+# build. HIGH and CRITICAL findings otherwise block a merge. Only waive a finding with a real
+# reason, give the reason in `statement`, and scope it with `paths`. A finding raised inside a
+# downloaded module is reported under the module's source address, so scope those with a glob such
+# as "**/.terraform/modules/<name>/main.tf".
+#
+# Format:
+#
+# misconfigurations:
+#   - id: AVD-GCP-0000
+#     paths:
+#       - "stacks/linux-vm/main.tf"
+#     statement: >-
+#       Why the finding does not apply here.
+
+misconfigurations: []

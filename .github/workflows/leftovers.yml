@@ -1,0 +1,64 @@
+name: Leftovers
+
+# Looks in the project the stacks and the module tests use for anything that is billed while it
+# exists: instances, disks, snapshots, addresses, Cloud NAT gateways, load balancers, keys, secrets,
+# buckets. It only reads, and fails when it finds something, so a stack or a test that did not clean
+# up after itself does not sit there unnoticed. A key version that is waiting to be destroyed is
+# listed with the day it ends, and does not fail the run.
+
+on:
+  workflow_dispatch:
+    inputs:
+      locations:
+        description: Cloud KMS locations to look at, with spaces between them, or all.
+        type: string
+        default: all
+  schedule:
+    - cron: "23 6 * * *"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: leftovers
+  cancel-in-progress: false
+
+jobs:
+  sweep:
+    name: Look for what is left
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Workload Identity Federation only: no service account key.
+      - name: Sign in to Google Cloud
+        uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
+        with:
+          workload_identity_provider: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ secrets.GCP_SERVICE_ACCOUNT }}
+          project_id: ${{ secrets.GCP_PROJECT_ID }}
+
+      - name: Look for what is left
+        env:
+          CLOUDSDK_CORE_PROJECT: ${{ secrets.GCP_PROJECT_ID }}
+          GCP_SERVICE_ACCOUNT: ${{ secrets.GCP_SERVICE_ACCOUNT }}
+          GCP_TFSTATE_BUCKET: ${{ secrets.GCP_TFSTATE_BUCKET }}
+          LDO_IN_LOCATIONS: ${{ inputs.locations || 'all' }}
+        run: |
+          set -uo pipefail
+          allowed='^[a-z0-9 -]+$'
+          if [[ ! "$LDO_IN_LOCATIONS" =~ $allowed ]]; then
+            echo "::error::locations must be Cloud KMS location names with spaces between them, or all."
+            exit 1
+          fi
+          read -r -a locations <<< "$LDO_IN_LOCATIONS"
+          ./scripts/leftovers.sh "${locations[@]}" | tee leftovers.txt
+          code=${PIPESTATUS[0]}
+          { echo '```'; cat leftovers.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          exit "$code"
