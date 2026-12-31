@@ -84,6 +84,17 @@ variable "short" {
   default     = "ldo"
 }
 
+variable "subnet_ip_cidr_range" {
+  description = "IPv4 range of the VM's subnet."
+  type        = string
+  default     = "10.30.0.0/24"
+
+  validation {
+    condition     = can(cidrhost(var.subnet_ip_cidr_range, 0))
+    error_message = "subnet_ip_cidr_range must be an IPv4 range in CIDR form, such as 10.30.0.0/24."
+  }
+}
+
 variable "zone_letter" {
   description = "Letter of the zone in the region that holds the VM (a, b or c)."
   type        = string

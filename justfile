@@ -75,28 +75,41 @@ apply stack="linux-vm":
 destroy stack="linux-vm":
     just _run destroy {{ stack }} {{ workspace }}
 
-# Apply a stack then always destroy it in the same run (destroy even if the apply fails), so
-# nothing is left running to cost money. Example: just e2e linux-vm
+# The destroy runs even if the apply fails, so nothing is left running to cost money.
+# Apply a stack, then always destroy it in the same run. Example: just e2e linux-vm
 e2e stack="linux-vm":
     just _run e2e {{ stack }} {{ workspace }}
 
-# SSH to the stack's VM through Identity-Aware Proxy: no external address, no stored key. Anything
-# after the stack name is run on the VM. Example: just ssh linux-vm uname -a
+# No external address, and no key kept: gcloud makes a key for the session in a temporary folder,
+# OS Login forgets it ten minutes after it is registered, and the folder is deleted when the session
+# ends. Run it after a plan or an apply of the stack, which is what points Terraform at the stack's
+# state. Anything after the stack name is run on the VM.
+# SSH to a stack's VM through Identity-Aware Proxy. Example: just ssh linux-vm uname -a
 ssh stack="linux-vm" *command:
     #!/usr/bin/env pwsh
     Set-StrictMode -Version Latest
     $ErrorActionPreference = 'Stop'
     $path = 'stacks/{{ stack }}'
-    $name = terraform "-chdir=$path" output -raw instance_name
-    $zone = terraform "-chdir=$path" output -raw instance_zone
+    $name = terraform "-chdir=$path" output -raw instance_name 2>$null
+    $zone = terraform "-chdir=$path" output -raw instance_zone 2>$null
     if (-not ($name -and $zone)) { throw "No instance in the state of $path. Run: just apply {{ stack }}" }
-    $command = '{{ command }}'
-    if ($command) {
-        gcloud compute ssh $name --zone $zone --tunnel-through-iap --command $command
-    } else {
-        gcloud compute ssh $name --zone $zone --tunnel-through-iap
+    $keys = Join-Path ([System.IO.Path]::GetTempPath()) "ldo-ssh-$([guid]::NewGuid().ToString('N'))"
+    New-Item -ItemType Directory -Path $keys | Out-Null
+    $code = 1
+    try {
+        $arguments = @(
+            'compute', 'ssh', $name, '--zone', $zone, '--tunnel-through-iap', '--quiet',
+            '--ssh-key-file', (Join-Path $keys 'key'), '--ssh-key-expire-after', '10m'
+        )
+        $command = '{{ command }}'
+        if ($command) { $arguments += @('--command', $command) }
+        gcloud @arguments
+        $code = $LASTEXITCODE
     }
-    exit $LASTEXITCODE
+    finally {
+        Remove-Item -Recurse -Force $keys
+    }
+    exit $code
 
 # Internal: run one Terraform operation against the remote backend, mirroring the action's engine.
 _run op stack ws:
