@@ -63,16 +63,23 @@ jobs:
           gcp-region: ${{ vars.GCP_REGION }}
           backend-bucket: ${{ secrets.GCP_TFSTATE_BUCKET }}
 
-      # The action's sign-in lasts for the job, so gcloud is already the pipeline's identity. A new
-      # VM takes a minute or so to start its SSH server, hence the retries. What gcloud writes to
-      # stderr names the project and the identity's OS Login user, so it is only shown, with those
-      # taken out, when every attempt has failed.
+      # The action's sign-in lasts for the job, so gcloud can already act as the pipeline's
+      # identity. OS Login also has to know whose keys to file the session's key under, and a
+      # federated sign-in leaves gcloud with no account name, so gcloud is given the same sign-in
+      # file once more, which names the service account. A new VM takes a minute or so to start its
+      # SSH server, hence the retries. What gcloud writes to stderr names the project and the
+      # identity's OS Login user, so it is only shown, with those taken out, when every attempt has
+      # failed.
       - name: SSH to the VM through Identity-Aware Proxy
         if: ${{ inputs.check_ssh }}
         env:
           CLOUDSDK_CORE_PROJECT: ${{ secrets.GCP_PROJECT_ID }}
         run: |
           set -uo pipefail
+          if ! gcloud auth login --brief --quiet --cred-file="${GOOGLE_GHA_CREDS_PATH}" >/dev/null 2>&1; then
+            echo "::error::gcloud could not read the pipeline's sign-in file."
+            exit 1
+          fi
           for attempt in 1 2 3 4 5 6 7 8 9 10 11 12; do
             if out=$(gcloud compute ssh "${INSTANCE}" --zone "${ZONE}" --tunnel-through-iap --quiet \
                 --ssh-key-expire-after 10m --command 'uname -sr && uptime -p' 2>ssh.err); then
