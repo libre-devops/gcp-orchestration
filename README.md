@@ -127,7 +127,8 @@ VPN tunnels, secrets, buckets, key versions) and fails when it finds any. It als
 It only reads, and prints kinds and names, never the project id, the project number or the
 pipeline's own identity. Signed in yourself, `just leftovers` runs the same
 [script](./scripts/leftovers.sh). Set `GCP_TFSTATE_BUCKET` first, so that the state bucket is read
-for state files and not reported as a leftover.
+for state files and not reported as a leftover, and `GCP_SERVICE_ACCOUNT` (the pipeline's service
+account), so that it is not reported either.
 
 ## Developing
 
