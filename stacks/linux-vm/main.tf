@@ -187,3 +187,45 @@ module "compute_instance" {
     }
   }
 }
+
+# With configure = true, the same apply configures the VM with Ansible and nobody clicks anything:
+# the session module registers a key that expires with OS Login for the identity running Terraform
+# and waits until SSH signs in through Identity-Aware Proxy, the role calls below run through it,
+# and the session is closed once they have finished. Nothing is made in Google Cloud for it, and
+# with configure = false (the default) there is no session and no role run.
+module "iap_session" {
+  source  = "libre-devops/iap-session/google"
+  version = "~> 8.0"
+
+  name      = "linux-vm"
+  configure = var.configure
+
+  # The key is the VM's name in the Ansible inventory.
+  targets = {
+    (local.instance_name) = { id = module.compute_instance.id }
+  }
+
+  # Every call that runs through the session, so that it closes only after they finish.
+  close_after = [module.python[*].run_ids]
+
+  # The session waits for SSH, so the way in has to be there first, and so does the way out: a role
+  # that installs packages needs the NAT gateway.
+  depends_on = [module.firewall, module.cloud_nat]
+}
+
+# The first role on any new machine: it makes sure the VM has the Python that Ansible's modules
+# need, which is why facts are not gathered before it. Chain the roles that install what the VM is
+# for after it, each a call like this one with depends_on = [module.python], and add its run_ids to
+# close_after above.
+module "python" {
+  source  = "libre-devops/role/ansible"
+  version = "~> 4.1"
+  count   = var.configure ? 1 : 0
+
+  name               = "python"
+  roles              = [{ name = "libre_devops.python", version = "1.1.0" }]
+  hosts              = module.iap_session.ansible_hosts
+  gather_facts       = false
+  wait_for_ssh       = false
+  run_on_every_apply = true
+}

@@ -1,9 +1,20 @@
 name: Linux VM - deploy
 
-# Builds or updates the private Linux VM in stacks/linux-vm, then proves it can be reached and
-# managed: an SSH session through Identity-Aware Proxy, signed in with OS Login as the pipeline's own
-# identity. The VM has no external address and nobody holds an SSH key for it: gcloud makes a key
-# for the session and OS Login forgets it ten minutes later.
+# Builds or updates the private Linux VM in stacks/linux-vm and, with configure ticked, configures
+# it with Ansible in the SAME apply, with nothing to click:
+#
+#   open    the iap-session module registers a key that expires with OS Login for the pipeline's
+#           identity, and waits until SSH signs in through Identity-Aware Proxy
+#   run     terraform-ansible-role runs libre_devops.python through the session
+#   close   the module stops the tunnels and takes the key out of OS Login once the run has finished
+#
+# Then, ALWAYS, the session's close script: a failed role run skips the module's close step, so this
+# closes the session straight away (it does nothing when the apply closed it).
+#
+# Then it proves the VM can be reached the way a person reaches it: gcloud compute ssh through
+# Identity-Aware Proxy, signed in with OS Login as the pipeline's own identity. The VM has no
+# external address and nobody holds an SSH key for it: gcloud makes a key for the session and OS
+# Login forgets it ten minutes later.
 #
 # With destroy_after ticked the stack is destroyed at the end, ALWAYS, even when a step before it
 # failed (an end-to-end test). Without it the stack stays up and costs money until the
@@ -15,6 +26,10 @@ on:
         description: Terraform workspace (environment).
         type: string
         default: dev
+      configure:
+        description: Configure the VM with Ansible in the same apply, through an Identity-Aware Proxy session.
+        type: boolean
+        default: true
       check_ssh:
         description: SSH to the VM through Identity-Aware Proxy after the apply.
         type: boolean
@@ -37,6 +52,10 @@ env:
   # Matches the stack's naming (vm-<short>-<loc>-<workspace>-001) and its default zone.
   INSTANCE: vm-ldo-euw2-${{ inputs.workspace }}-001
   ZONE: europe-west2-a
+  # Where the iap-session module keeps its scripts and its working directory (module call
+  # iap_session, session name linux-vm), for the always() close step.
+  SESSION_CLOSE: stacks/linux-vm/.terraform/modules/iap_session/scripts/close.sh
+  SESSION_DIR: stacks/linux-vm/.terraform/iap-session/linux-vm
 
 jobs:
   deploy:
@@ -48,7 +67,12 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Plan and apply the stack
+      # terraform-ansible-role runs ansible-playbook on the runner, and installs the roles itself.
+      - name: Install Ansible if the runner has none
+        if: ${{ inputs.configure }}
+        run: command -v ansible-playbook >/dev/null || pipx install ansible-core
+
+      - name: Plan and apply the stack (configure=${{ inputs.configure }})
         uses: libre-devops/terraform-gcp@718ca0c8a106d8bd8745755bc331f2e38b8b3e55 # v1.0.0
         with:
           terraform-code-location: stacks
@@ -57,11 +81,24 @@ jobs:
           terraform-version: 1.17.3
           run-terraform-plan: true
           run-terraform-apply: true
+          terraform-plan-extra-args-json: '["-var=configure=${{ inputs.configure }}"]'
           gcp-workload-identity-provider: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
           gcp-service-account: ${{ secrets.GCP_SERVICE_ACCOUNT }}
           gcp-project-id: ${{ secrets.GCP_PROJECT_ID }}
           gcp-region: ${{ vars.GCP_REGION }}
           backend-bucket: ${{ secrets.GCP_TFSTATE_BUCKET }}
+
+      # Reads the session.json the open step left, so it needs no Terraform state; does nothing when
+      # the apply closed the session itself or never got as far as opening one.
+      - name: Close the IAP session (always, even when the apply failed)
+        if: ${{ always() }}
+        run: |
+          set -euo pipefail
+          if [ -f "${SESSION_CLOSE}" ]; then
+            bash "${SESSION_CLOSE}" "${SESSION_DIR}"
+          else
+            echo "Terraform never downloaded the iap-session module, so no session was opened."
+          fi
 
       # The action's sign-in lasts for the job, so gcloud can already act as the pipeline's
       # identity. OS Login also has to know whose keys to file the session's key under, and a

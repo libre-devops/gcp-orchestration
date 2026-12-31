@@ -11,6 +11,11 @@
 # Sign in first with `gcloud auth login` and `gcloud auth application-default login`: no service
 # account keys.
 
+#
+# The Trivy scans leave out .terraform/ansible: that is where terraform-ansible-role puts the roles
+# and collections it downloads from Ansible Galaxy when a stack is configured. They are not this
+# repository's code, and a fresh checkout (CI) never has them.
+
 set shell := ["pwsh", "-NoProfile", "-Command"]
 
 workspace := env_var_or_default("TF_WORKSPACE", "dev")
@@ -46,7 +51,7 @@ validate:
         terraform "-chdir=$path" init -backend=false -input=false | Out-Null
         Invoke-LdoTerraformValidate -CodePath $path
         Invoke-LdoTfLint -CodePath $path
-        Invoke-LdoTrivy -CodePath $path
+        Invoke-LdoTrivy -CodePath $path -ExtraArgs @('--skip-dirs', '**/.terraform/ansible')
     }
     Show-LdoFindingsSummary
 
@@ -70,6 +75,13 @@ plan stack="linux-vm":
 # Apply a stack (plans first). Example: just apply linux-vm
 apply stack="linux-vm":
     just _run apply {{ stack }} {{ workspace }}
+
+# The session opens as whoever gcloud is signed in as, and Ansible has to be on this machine
+# (pipx install ansible-core). TF_VAR_configure=true does the same for any other recipe, such as
+# e2e.
+# Apply a stack and configure its VM with Ansible in the same run. Example: just configure linux-vm
+configure stack="linux-vm":
+    $env:TF_VAR_configure = 'true'; just _run apply {{ stack }} {{ workspace }}
 
 # Destroy a stack. Example: just destroy linux-vm
 destroy stack="linux-vm":
@@ -147,7 +159,7 @@ _run op stack ws:
     # Lint and scan gates run for plan and apply, not for a destroy teardown (matching the action).
     if ('{{ op }}' -ne 'destroy') {
         Invoke-LdoTfLint -CodePath $path
-        Invoke-LdoTrivy -CodePath $path
+        Invoke-LdoTrivy -CodePath $path -ExtraArgs @('--skip-dirs', '**/.terraform/ansible')
     }
 
     switch ('{{ op }}') {

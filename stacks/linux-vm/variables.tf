@@ -10,6 +10,18 @@ variable "boot_disk_type" {
   default     = "pd-standard"
 }
 
+variable "configure" {
+  description = <<DESC
+Configure the VM with Ansible in this apply. When true, the iap-session module opens an SSH session
+through Identity-Aware Proxy as the identity running Terraform (a key that expires, registered with
+OS Login), libre_devops.python runs through it, and the session is closed once it finishes: one
+apply, nothing to click and nothing left behind. It needs gcloud and Ansible on the machine running
+Terraform. false (the default) is an ordinary infrastructure apply.
+DESC
+  type        = bool
+  default     = false
+}
+
 variable "deployed_branch" {
   description = "Git branch the deployment came from. Auto-filled in CI from TF_VAR_deployed_branch."
   type        = string

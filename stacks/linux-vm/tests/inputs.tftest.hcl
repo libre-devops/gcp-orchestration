@@ -14,6 +14,14 @@ mock_provider "google" {
       member = "serviceAccount:sa-ldo-euw2-tst-vm-001@my-project.iam.gserviceaccount.com"
     }
   }
+
+  # The session module reads the project, the zone and the name from the instance's id, and
+  # refuses one of another form, so the mocked instance has a real-looking id too.
+  mock_resource "google_compute_instance" {
+    defaults = {
+      id = "projects/my-project/zones/europe-west2-a/instances/vm-ldo-euw2-tst-001"
+    }
+  }
 }
 
 run "zone_letter_is_one_letter" {

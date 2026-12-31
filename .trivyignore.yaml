@@ -15,4 +15,13 @@
 #     statement: >-
 #       Why the finding does not apply here.
 
-misconfigurations: []
+misconfigurations:
+  - id: DS-0002
+    paths:
+      - "**/.terraform/modules/*/tests/e2e/image/Containerfile"
+      - ".terraform/modules/*/tests/e2e/image/Containerfile"
+    statement: >-
+      Not this repository's code: the linux-vm stack downloads terraform-ansible-role from the
+      Terraform Registry, which brings its end-to-end test fixture along. Those throwaway SSH hosts
+      run systemd as PID 1, which must be root, and terraform-ansible-role waives the same finding
+      for the same file.

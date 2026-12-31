@@ -1,3 +1,13 @@
+output "configured" {
+  description = "Whether this apply configured the VM with Ansible (the configure input)."
+  value       = module.iap_session.configured
+}
+
+output "configured_hosts" {
+  description = "Inventory names of the hosts Ansible configured in this apply. Empty when configure is false."
+  value       = sort(keys(module.iap_session.ansible_hosts))
+}
+
 output "instance_name" {
   description = "Name of the VM."
   value       = module.compute_instance.name

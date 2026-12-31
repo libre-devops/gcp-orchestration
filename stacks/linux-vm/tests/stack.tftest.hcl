@@ -1,7 +1,8 @@
 # The stack with a mocked provider: no credentials, no project and nothing made in Google Cloud.
 #   terraform init -backend=false && terraform test
 # Every run applies, which with a mocked provider only fills in the values Google would have
-# computed, so the outputs of one module can be followed into the next.
+# computed, so the outputs of one module can be followed into the next. No run here sets configure:
+# an apply with it would open a session for real. tests/configure.tftest.hcl plans it.
 
 mock_provider "google" {
   # The provider checks the form of an account's name, email address and member, so the mocked
@@ -13,10 +14,23 @@ mock_provider "google" {
       member = "serviceAccount:sa-ldo-euw2-tst-vm-001@my-project.iam.gserviceaccount.com"
     }
   }
+
+  # The session module reads the project, the zone and the name from the instance's id, and
+  # refuses one of another form, so the mocked instance has a real-looking id too.
+  mock_resource "google_compute_instance" {
+    defaults = {
+      id = "projects/my-project/zones/europe-west2-a/instances/vm-ldo-euw2-tst-001"
+    }
+  }
 }
 
 run "defaults" {
   command = apply
+
+  assert {
+    condition     = output.configured == false && length(output.configured_hosts) == 0 && length(module.python) == 0
+    error_message = "An apply should open no session and run no role unless configure is set."
+  }
 
   assert {
     condition     = output.instance_name == "vm-ldo-euw2-${terraform.workspace}-001"
